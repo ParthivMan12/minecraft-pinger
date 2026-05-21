@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>MC Server Monitor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --green:  #00ff9d;
+      --red:    #ff3c5f;
+      --yellow: #ffd600;
+      --bg:     #0a0c0f;
+      --panel:  #0f1318;
+      --border: #1e2530;
+      --dim:    #3a4455;
+      --text:   #c8d6e8;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Share Tech Mono', monospace;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 2rem 1rem 4rem;
+      overflow-x: hidden;
+    }
+
+    /* Scanline overlay */
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0,0,0,0.07) 2px,
+        rgba(0,0,0,0.07) 4px
+      );
+      pointer-events: none;
+      z-index: 999;
+    }
+
+    /* Ambient glow top */
+    body::after {
+      content: '';
+      position: fixed;
+      top: -200px; left: 50%;
+      transform: translateX(-50%);
+      width: 700px; height: 400px;
+      background: radial-gradient(ellipse, rgba(0,255,157,0.06) 0%, transparent 70%);
+      pointer-events: none;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 2.5rem;
+      position: relative;
+    }
+
+    .logo-block {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.75rem;
+      margin-bottom: 0.4rem;
+    }
+
+    .creeper-icon {
+      width: 40px; height: 40px;
+      image-rendering: pixelated;
+      filter: drop-shadow(0 0 8px var(--green));
+    }
+
+    h1 {
+      font-family: 'Orbitron', sans-serif;
+      font-size: clamp(1.4rem, 4vw, 2.2rem);
+      font-weight: 900;
+      letter-spacing: 0.12em;
+      color: #fff;
+      text-shadow: 0 0 20px rgba(0,255,157,0.5);
+    }
+
+    .subtitle {
+      font-size: 0.72rem;
+      color: var(--dim);
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+    }
+
+    /* Config panel */
+    .config-panel {
+      width: 100%;
+      max-width: 640px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1.2rem 1.4rem;
+      margin-bottom: 1.5rem;
+      display: flex;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      align-items: flex-end;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      flex: 1;
+      min-width: 160px;
+    }
+
+    .field label {
+      font-size: 0.65rem;
+      letter-spacing: 0.2em;
+      color: var(--dim);
+      text-transform: uppercase;
+    }
+
+    .field input, .field select {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--green);
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 0.9rem;
+      padding: 0.5rem 0.75rem;
+      border-radius: 3px;
+      outline: none;
+      transition: border-color 0.2s;
+      width: 100%;
+    }
+    .field input:focus, .field select:focus {
+      border-color: var(--green);
+      box-shadow: 0 0 0 2px rgba(0,255,157,0.1);
+    }
+    .field select option { background: var(--bg); }
+
+    .btn {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      padding: 0.55rem 1.2rem;
+      border-radius: 3px;
+      cursor: pointer;
+      border: none;
+      transition: all 0.15s;
+      white-space: nowrap;
+    }
+    .btn-primary {
+      background: var(--green);
+      color: #000;
+    }
+    .btn-primary:hover { background: #00e08a; box-shadow: 0 0 16px rgba(0,255,157,0.4); }
+    .btn-secondary {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--dim);
+    }
+    .btn-secondary:hover { border-color: var(--dim); color: var(--text); }
+
+    /* Status card */
+    .status-card {
+      width: 100%;
+      max-width: 640px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      overflow: hidden;
+      margin-bottom: 1.5rem;
+      position: relative;
+    }
+
+    .status-card .accent-bar {
+      height: 3px;
+      background: var(--dim);
+      transition: background 0.5s;
+    }
+    .status-card.online .accent-bar  { background: var(--green); box-shadow: 0 0 12px var(--green); }
+    .status-card.offline .accent-bar { background: var(--red);   box-shadow: 0 0 12px var(--red); }
+    .status-card.checking .accent-bar {
+      background: linear-gradient(90deg, transparent, var(--yellow), transparent);
+      background-size: 200% 100%;
+      animation: shimmer 1.2s infinite;
+    }
+    @keyframes shimmer { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+
+    .card-body {
+      padding: 1.4rem 1.6rem;
+    }
+
+    .status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-bottom: 1.2rem;
+    }
+
+    .status-indicator {
+      display: flex;
+      align-items: center;
+      gap: 0.7rem;
+    }
+
+    .pulse-dot {
+      width: 12px; height: 12px;
+      border-radius: 50%;
+      background: var(--dim);
+      flex-shrink: 0;
+      transition: background 0.4s;
+    }
+    .online  .pulse-dot { background: var(--green); animation: pulse-green 1.8s infinite; }
+    .offline .pulse-dot { background: var(--red); }
+    .checking .pulse-dot { background: var(--yellow); animation: pulse-yellow 0.8s infinite; }
+
+    @keyframes pulse-green {
+      0%,100% { box-shadow: 0 0 0 0 rgba(0,255,157,0.5); }
+      50%      { box-shadow: 0 0 0 6px rgba(0,255,157,0); }
+    }
+    @keyframes pulse-yellow {
+      0%,100% { opacity: 1; } 50% { opacity: 0.3; }
+    }
+
+    .status-label {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 1.1rem;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+    }
+    .online  .status-label { color: var(--green); }
+    .offline .status-label { color: var(--red); }
+    .checking .status-label { color: var(--yellow); }
+    .idle .status-label { color: var(--dim); }
+
+    .server-address {
+      font-size: 0.8rem;
+      color: var(--dim);
+      letter-spacing: 0.05em;
+    }
+
+    /* Stats grid */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      gap: 1px;
+      background: var(--border);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      overflow: hidden;
+      margin-bottom: 1rem;
+    }
+
+    .stat-cell {
+      background: var(--bg);
+      padding: 0.9rem 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+
+    .stat-label {
+      font-size: 0.6rem;
+      letter-spacing: 0.25em;
+      color: var(--dim);
+      text-transform: uppercase;
+    }
+
+    .stat-value {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 1.2rem;
+      font-weight: 700;
+      color: var(--text);
+      transition: color 0.3s;
+    }
+    .stat-value.highlight { color: var(--green); }
+
+    .motd {
+      font-size: 0.78rem;
+      color: #6a7f99;
+      padding: 0.6rem 0.75rem;
+      background: rgba(0,0,0,0.3);
+      border-left: 2px solid var(--border);
+      border-radius: 0 2px 2px 0;
+      font-style: italic;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Uptime log */
+    .log-panel {
+      width: 100%;
+      max-width: 640px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      overflow: hidden;
+      margin-bottom: 1.5rem;
+    }
+
+    .log-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.7rem 1.2rem;
+      border-bottom: 1px solid var(--border);
+      background: rgba(0,0,0,0.2);
+    }
+
+    .log-title {
+      font-size: 0.65rem;
+      letter-spacing: 0.3em;
+      color: var(--dim);
+      text-transform: uppercase;
+    }
+
+    .log-clear {
+      font-size: 0.6rem;
+      color: var(--dim);
+      cursor: pointer;
+      letter-spacing: 0.1em;
+      background: none; border: none;
+      font-family: inherit;
+      transition: color 0.15s;
+    }
+    .log-clear:hover { color: var(--red); }
+
+    .log-entries {
+      max-height: 220px;
+      overflow-y: auto;
+      padding: 0.5rem 0;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;
+    }
+
+    .log-entry {
+      display: flex;
+      gap: 1rem;
+      padding: 0.35rem 1.2rem;
+      font-size: 0.75rem;
+      align-items: baseline;
+      animation: fadeIn 0.3s ease;
+    }
+    @keyframes fadeIn { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
+
+    .log-time { color: var(--dim); flex-shrink: 0; }
+    .log-msg  { color: var(--text); }
+    .log-msg.online  { color: var(--green); }
+    .log-msg.offline { color: var(--red); }
+    .log-msg.warn    { color: var(--yellow); }
+
+    .log-empty {
+      text-align: center;
+      padding: 2rem;
+      font-size: 0.72rem;
+      color: var(--dim);
+      letter-spacing: 0.15em;
+    }
+
+    /* Uptime bar */
+    .uptime-section {
+      width: 100%; max-width: 640px;
+      margin-bottom: 1.5rem;
+    }
+
+    .uptime-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.5rem;
+    }
+
+    .uptime-label {
+      font-size: 0.65rem;
+      letter-spacing: 0.25em;
+      color: var(--dim);
+      text-transform: uppercase;
+    }
+
+    .uptime-pct {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: var(--green);
+    }
+
+    .bar-track {
+      height: 8px;
+      background: var(--border);
+      border-radius: 4px;
+      overflow: hidden;
+      margin-bottom: 0.5rem;
+    }
+
+    .bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #00cc7a, var(--green));
+      border-radius: 4px;
+      transition: width 0.6s ease;
+      box-shadow: 0 0 8px rgba(0,255,157,0.4);
+    }
+
+    .history-dots {
+      display: flex;
+      gap: 3px;
+      flex-wrap: wrap;
+    }
+
+    .history-dot {
+      width: 14px; height: 14px;
+      border-radius: 2px;
+      flex-shrink: 0;
+      cursor: default;
+      transition: transform 0.1s;
+      position: relative;
+    }
+    .history-dot:hover { transform: scale(1.4); z-index: 2; }
+    .history-dot.online  { background: var(--green); }
+    .history-dot.offline { background: var(--red); }
+    .history-dot.unknown { background: var(--border); }
+
+    /* Footer */
+    footer {
+      font-size: 0.62rem;
+      color: var(--dim);
+      letter-spacing: 0.15em;
+      text-align: center;
+      margin-top: auto;
+    }
+
+    footer a { color: var(--dim); text-decoration: none; }
+    footer a:hover { color: var(--text); }
+
+    .next-check {
+      font-size: 0.65rem;
+      color: var(--dim);
+      letter-spacing: 0.1em;
+    }
+
+    #countdown { color: var(--yellow); font-family: 'Orbitron', sans-serif; font-size: 0.7rem; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo-block">
+    <!-- Pixel creeper face SVG -->
+    <svg class="creeper-icon" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+      <rect width="16" height="16" fill="#2d5a27"/>
+      <rect x="3" y="3" width="4" height="3" fill="#0a0c0f"/>
+      <rect x="9" y="3" width="4" height="3" fill="#0a0c0f"/>
+      <rect x="5" y="7" width="6" height="2" fill="#0a0c0f"/>
+      <rect x="4" y="9" width="3" height="4" fill="#0a0c0f"/>
+      <rect x="9" y="9" width="3" height="4" fill="#0a0c0f"/>
+      <rect x="7" y="9" width="2" height="2" fill="#0a0c0f"/>
+    </svg>
+    <h1>MC SERVER MONITOR</h1>
+  </div>
+  <p class="subtitle">Real-Time Uptime Dashboard</p>
+</header>
+
+<!-- Config -->
+<div class="config-panel">
+  <div class="field" style="flex:2; min-width:200px;">
+    <label>Server Address</label>
+    <input type="text" id="serverInput" placeholder="play.example.com or 192.168.1.x" />
+  </div>
+  <div class="field" style="max-width: 110px;">
+    <label>Edition</label>
+    <select id="editionSelect">
+      <option value="java">Java</option>
+      <option value="bedrock">Bedrock</option>
+    </select>
+  </div>
+  <div class="field" style="max-width: 100px;">
+    <label>Interval</label>
+    <select id="intervalSelect">
+      <option value="30">30s</option>
+      <option value="60" selected>60s</option>
+      <option value="120">2 min</option>
+      <option value="300">5 min</option>
+    </select>
+  </div>
+  <div style="display:flex;gap:0.5rem;align-items:flex-end;padding-bottom:1px;">
+    <button class="btn btn-primary" onclick="startMonitoring()">CONNECT</button>
+    <button class="btn btn-secondary" onclick="stopMonitoring()">STOP</button>
+  </div>
+</div>
+
+<!-- Status Card -->
+<div class="status-card idle" id="statusCard">
+  <div class="accent-bar"></div>
+  <div class="card-body">
+    <div class="status-row">
+      <div class="status-indicator">
+        <div class="pulse-dot"></div>
+        <span class="status-label" id="statusLabel">AWAITING</span>
+      </div>
+      <span class="server-address" id="serverDisplay">—</span>
+    </div>
+    <div class="stats-grid">
+      <div class="stat-cell">
+        <span class="stat-label">Players</span>
+        <span class="stat-value" id="statPlayers">—</span>
+      </div>
+      <div class="stat-cell">
+        <span class="stat-label">Max Slots</span>
+        <span class="stat-value" id="statMax">—</span>
+      </div>
+      <div class="stat-cell">
+        <span class="stat-label">Version</span>
+        <span class="stat-value" id="statVersion" style="font-size:0.85rem">—</span>
+      </div>
+      <div class="stat-cell">
+        <span class="stat-label">Ping</span>
+        <span class="stat-value" id="statPing">—</span>
+      </div>
+    </div>
+    <div class="motd" id="motdText">// server message of the day</div>
+  </div>
+</div>
+
+<!-- Uptime bar -->
+<div class="uptime-section">
+  <div class="uptime-header">
+    <span class="uptime-label">Session Uptime — Last 50 checks</span>
+    <span class="uptime-pct" id="uptimePct">—</span>
+  </div>
+  <div class="bar-track"><div class="bar-fill" id="uptimeBar" style="width:0%"></div></div>
+  <div class="history-dots" id="historyDots"></div>
+</div>
+
+<!-- Log -->
+<div class="log-panel">
+  <div class="log-header">
+    <span class="log-title">Event Log</span>
+    <button class="log-clear" onclick="clearLog()">CLEAR</button>
+  </div>
+  <div class="log-entries" id="logEntries">
+    <div class="log-empty" id="logEmpty">NO EVENTS YET</div>
+  </div>
+</div>
+
+<footer>
+  <span class="next-check">NEXT CHECK IN <span id="countdown">—</span></span><br><br>
+  Status API: <a href="https://api.mcsrvstat.us" target="_blank">mcsrvstat.us</a> &nbsp;·&nbsp;
+  Deploy on <a href="https://pages.github.com" target="_blank">GitHub Pages</a> &nbsp;·&nbsp;
+  Data stored in browser only
+</footer>
+
+<script>
+  let pollTimer = null;
+  let countdownTimer = null;
+  let countdownVal = 0;
+  let history = [];          // array of 'online'|'offline'
+  let onlineCount = 0;
+  let totalChecks = 0;
+  const MAX_HISTORY = 50;
+
+  // Persist config
+  window.addEventListener('DOMContentLoaded', () => {
+    const saved = JSON.parse(localStorage.getItem('mc-monitor-config') || '{}');
+    if (saved.server)   document.getElementById('serverInput').value   = saved.server;
+    if (saved.edition)  document.getElementById('editionSelect').value  = saved.edition;
+    if (saved.interval) document.getElementById('intervalSelect').value = saved.interval;
+  });
+
+  function saveConfig() {
+    localStorage.setItem('mc-monitor-config', JSON.stringify({
+      server:   document.getElementById('serverInput').value.trim(),
+      edition:  document.getElementById('editionSelect').value,
+      interval: document.getElementById('intervalSelect').value,
+    }));
+  }
+
+  function startMonitoring() {
+    const server = document.getElementById('serverInput').value.trim();
+    if (!server) { addLog('warn', 'Enter a server address first.'); return; }
+    stopMonitoring();
+    saveConfig();
+    addLog('info', `Monitoring started → ${server}`);
+    checkServer();
+    const interval = parseInt(document.getElementById('intervalSelect').value) * 1000;
+    pollTimer = setInterval(checkServer, interval);
+    startCountdown();
+  }
+
+  function stopMonitoring() {
+    clearInterval(pollTimer);
+    clearInterval(countdownTimer);
+    pollTimer = null;
+    countdownTimer = null;
+    document.getElementById('countdown').textContent = '—';
+    addLog('warn', 'Monitoring stopped.');
+  }
+
+  function startCountdown() {
+    clearInterval(countdownTimer);
+    countdownVal = parseInt(document.getElementById('intervalSelect').value);
+    const el = document.getElementById('countdown');
+    el.textContent = countdownVal + 's';
+    countdownTimer = setInterval(() => {
+      countdownVal--;
+      el.textContent = countdownVal <= 0 ? '...' : countdownVal + 's';
+      if (countdownVal <= 0) {
+        countdownVal = parseInt(document.getElementById('intervalSelect').value);
+      }
+    }, 1000);
+  }
+
+  async function checkServer() {
+    const server  = document.getElementById('serverInput').value.trim();
+    const edition = document.getElementById('editionSelect').value;
+    if (!server) return;
+
+    setStatus('checking');
+    document.getElementById('serverDisplay').textContent = server;
+
+    const t0 = Date.now();
+    const base = edition === 'bedrock' ? 'https://api.mcsrvstat.us/bedrock/3/' : 'https://api.mcsrvstat.us/3/';
+    const url  = base + encodeURIComponent(server);
+
+    try {
+      const res  = await fetch(url);
+      const data = await res.json();
+      const ping = Date.now() - t0;
+
+      if (data.online) {
+        setStatus('online');
+        const players = data.players?.online ?? 0;
+        const maxP    = data.players?.max    ?? 0;
+        const version = data.version ?? '?';
+        const motd    = data.motd?.clean?.[0] ?? data.motd?.raw?.[0] ?? '';
+
+        document.getElementById('statPlayers').textContent = players;
+        document.getElementById('statPlayers').classList.toggle('highlight', players > 0);
+        document.getElementById('statMax').textContent     = maxP;
+        document.getElementById('statVersion').textContent = version;
+        document.getElementById('statPing').textContent    = ping + 'ms';
+        document.getElementById('motdText').textContent    = motd || '// no message';
+
+        recordHistory('online');
+        addLog('online', `ONLINE · ${players}/${maxP} players · ${ping}ms`);
+      } else {
+        setStatus('offline');
+        clearStats();
+        recordHistory('offline');
+        addLog('offline', `OFFLINE · server not responding`);
+      }
+    } catch (e) {
+      setStatus('offline');
+      clearStats();
+      recordHistory('offline');
+      addLog('offline', `ERROR · ${e.message}`);
+    }
+
+    // Restart countdown after check
+    if (pollTimer) startCountdown();
+  }
+
+  function setStatus(state) {
+    const card  = document.getElementById('statusCard');
+    const label = document.getElementById('statusLabel');
+    card.className = 'status-card ' + state;
+    label.textContent = {
+      online: 'ONLINE', offline: 'OFFLINE', checking: 'CHECKING...', idle: 'AWAITING'
+    }[state] ?? state.toUpperCase();
+  }
+
+  function clearStats() {
+    ['statPlayers','statMax','statVersion','statPing'].forEach(id => {
+      document.getElementById(id).textContent = '—';
+      document.getElementById(id).classList.remove('highlight');
+    });
+    document.getElementById('motdText').textContent = '// server is offline';
+  }
+
+  function recordHistory(state) {
+    history.unshift(state);
+    if (history.length > MAX_HISTORY) history.pop();
+
+    totalChecks++;
+    if (state === 'online') onlineCount++;
+
+    const pct = totalChecks > 0 ? Math.round((onlineCount / totalChecks) * 100) : 0;
+    document.getElementById('uptimePct').textContent = pct + '%';
+    document.getElementById('uptimeBar').style.width = pct + '%';
+
+    renderDots();
+  }
+
+  function renderDots() {
+    const container = document.getElementById('historyDots');
+    container.innerHTML = '';
+    // fill up to MAX_HISTORY with unknown if fewer checks done
+    const full = Array(MAX_HISTORY).fill('unknown');
+    history.forEach((v, i) => { full[i] = v; });
+    full.reverse().forEach(state => {
+      const d = document.createElement('div');
+      d.className = 'history-dot ' + state;
+      const tip = state === 'unknown' ? 'No data' : state.toUpperCase();
+      d.title = tip;
+      container.appendChild(d);
+    });
+  }
+
+  function addLog(type, msg) {
+    const empty = document.getElementById('logEmpty');
+    if (empty) empty.remove();
+
+    const container = document.getElementById('logEntries');
+    const entry = document.createElement('div');
+    entry.className = 'log-entry';
+
+    const now = new Date();
+    const ts = now.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+
+    entry.innerHTML = `
+      <span class="log-time">${ts}</span>
+      <span class="log-msg ${type}">${msg}</span>
+    `;
+    container.insertBefore(entry, container.firstChild);
+
+    // Keep last 100 entries
+    while (container.children.length > 100) container.removeChild(container.lastChild);
+  }
+
+  function clearLog() {
+    const c = document.getElementById('logEntries');
+    c.innerHTML = '<div class="log-empty" id="logEmpty">NO EVENTS YET</div>';
+    history = [];
+    onlineCount = 0;
+    totalChecks = 0;
+    document.getElementById('uptimePct').textContent = '—';
+    document.getElementById('uptimeBar').style.width = '0%';
+    renderDots();
+  }
+
+  // Init dots
+  renderDots();
+</script>
+</body>
+</html>
